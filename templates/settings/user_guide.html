@@ -417,6 +417,66 @@
         </div>
     </section>
 
+
+    {# خطوات ديڤو: تُبنى من نفس شرح المساعد، وكل شخص يرى ما تسمح به صلاحياته فقط #}
+    <style>
+    .ug { max-width: 1100px; margin: 0 auto; color: #0D1426; }
+    .ug-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+    .ug-top h1 { font-size: 26px; font-weight: 900; margin: 0 0 4px; }
+    .ug-top p { color: #475569; font-size: 14px; line-height: 1.9; margin: 0; max-width: 620px; }
+    .ug-ask { background: #156FAC; color: #fff; border-radius: 10px; padding: 10px 18px; font-weight: 800; font-size: 14px; }
+    .ug-ask:hover { background: #105a8c; }
+    .ug-find { width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; font-size: 14px; background: #fff; }
+    .ug-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 24px; }
+    .ug-nav a { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: #105a8c; }
+    .ug-nav a:hover { background: #f1f7fb; }
+    .ug section { margin-bottom: 28px; scroll-margin-top: 130px; }
+    .ug h2 { font-size: 18px; font-weight: 900; margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
+    .ug h2 i { color: #156FAC; font-size: 16px; }
+    .ug-list { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+    .ug details + details { border-top: 1px solid #eef2f6; }
+    .ug summary { cursor: pointer; padding: 12px 16px; font-weight: 700; font-size: 14px; }
+    .ug summary:hover { background: #f8fafc; }
+    .ug details[open] summary { color: #105a8c; }
+    .ug-body { padding: 0 16px 16px; font-size: 14px; line-height: 1.95; color: #334155; }
+    .ug-body ol { list-style: decimal; padding-right: 22px; margin: 0 0 8px; }
+    .ug-body ul { list-style: disc; padding-right: 22px; margin: 0 0 8px; }
+    .ug-body p { margin: 0 0 8px; }
+    .ug-warn { display: block; color: #b91c1c; font-weight: 700; }
+    .ug-show { border: 1px solid #156FAC; color: #105a8c; border-radius: 8px; padding: 6px 14px; font-weight: 800; font-size: 13px; background: #fff; }
+    .ug-show:hover { background: #f1f7fb; }
+</style>
+    <div class="ug" id="divo-steps">
+        <div class="ug-top">
+            <div>
+                <h1>خطوات العمل خطوة بخطوة</h1>
+                <p>افتح أي عنوان لقراءة خطواته، أو اضغط «أرِني على الشاشة» ليرشدك ديڤو على الشاشة نفسها.</p>
+            </div>
+            <button type="button" class="ug-ask" data-assistant-open>اسأل ديڤو</button>
+        </div>
+    {% for s in sections %}
+    <section id="{{ s.id }}">
+        <h2><i class="fas {{ s.icon }}"></i>{{ s.title }}</h2>
+        <div class="ug-list">
+            {% for r in s.rows %}
+            <details>
+                <summary>{{ r.title }}</summary>
+                <div class="ug-body">
+                    {% if r.steps %}
+                    <ol>{% for step in r.steps %}<li>{{ step.note }}{% if step.warn %}<span class="ug-warn">انتبه: {{ step.warn }}</span>{% endif %}</li>{% endfor %}</ol>
+                    {% endif %}
+                    {% for kind, part in r.blocks %}
+                    {% if kind == 'p' %}<p>{{ part }}</p>{% else %}<ul>{% for x in part %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+                    {% endfor %}
+                    {% if r.steps %}<button type="button" class="ug-show" data-assistant-show="{{ r.key }}">أرِني على الشاشة</button>{% endif %}
+                </div>
+            </details>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    </div>
+
     <section class="rounded-3xl border border-amber-200 bg-amber-50 p-6 md:p-8">
         <h3 class="text-xl font-black text-amber-800 mb-3">تنبيهات مهمة لتفادي المشاكل</h3>
         <ul class="space-y-2 text-sm text-amber-900 leading-7">

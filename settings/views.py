@@ -23,7 +23,9 @@ from sales.printer_utils import get_available_printers
 
 @login_required
 def user_guide_view(request):
+    from assistant.guide import build
     return render(request, 'settings/user_guide.html', {
+        'sections': build(request.user),
         'title': 'دليل المستخدم الشامل',
     })
 

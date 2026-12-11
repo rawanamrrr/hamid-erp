@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
 
+from accounts.models import Role
 from crm.models import Customer
 from sales.models import Order
 
@@ -12,6 +13,10 @@ class VisibilityTests(TestCase):
     def setUp(self):
         self.c = Customer.objects.create(first_name='A', last_name='B', phone='V1')
         self.cashier = User.objects.create_user('cashier', password='x')
+        # /sales/orders/ is default-deny: a cashier needs the sales module (view) to open it,
+        # and is then still limited to the invoices they made themselves.
+        role = Role.objects.create(name='visibility cashier', permissions={'sales': ['view']})
+        self.cashier.profile.roles.add(role)
         self.other = User.objects.create_user('other', password='x')
         self.admin = User.objects.create_superuser('boss', 'b@x.com', 'x')
         self.o_mine = Order.objects.create(user=self.cashier, customer=self.c, total_amount=Decimal('10'),

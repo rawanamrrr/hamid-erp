@@ -261,6 +261,17 @@ class Order(models.Model):
     def is_void(self):
         return self.status == self.STATUS_VOID
 
+    # Marks a voided order as "voided because its items were merged into another
+    # table's order" (see restaurant.views.move_order_table) rather than a genuine
+    # cancellation — its value/items moved to the target order, nothing was lost. Used
+    # anywhere a void badge/count would otherwise misleadingly present a table-to-table
+    # merge as if someone had cancelled a real sale.
+    MERGE_VOID_REASON_PREFIX = 'دمج مع طلب ترابيزة'
+
+    @property
+    def is_merged_away(self):
+        return self.is_void and bool(self.void_reason) and self.void_reason.startswith(self.MERGE_VOID_REASON_PREFIX)
+
     @property
     def display_number(self):
         """The number shown to people: the position of this receipt within its shift.
@@ -292,6 +303,19 @@ class Order(models.Model):
         continuous sequence covers every order however it was started.
         """
         creating = self._state.adding
+        # ثوابت النظام → "تفعيل شاشة الطلبات الواردة": switching that screen off used to
+        # only stop broadcasting to it and block viewing it — every new order still sat in
+        # its query (kitchen_status != 'delivered', with NO date bound) forever, since
+        # nobody manually advances a queue nobody looks at. Re-enabling the screen later
+        # then dumped the entire accumulated backlog on the cashier at once — exactly
+        # "closed it, orders still piled up, reopened it and found everything from when it
+        # was off". Short-circuiting straight to PREP_DELIVERED at creation means an order
+        # never enters that queue in the first place while the screen is off, so there is
+        # nothing left to accumulate and nothing to dump later.
+        if creating and self.kitchen_status == self.PREP_PENDING:
+            from settings.policies import get_policy
+            if not get_policy('kitchen.enable_incoming_orders_screen'):
+                self.kitchen_status = self.PREP_DELIVERED
         super().save(*args, **kwargs)
         if creating:
             assigned = []
@@ -582,6 +606,24 @@ class OrderItem(models.Model):
     # Free-text kitchen note, e.g. "extra hot", "no foam", "on the aroma" — separate from
     # `modifiers` (structured price-affecting choices) since a note never changes the price.
     note = models.TextField(blank=True, default='', verbose_name="ملاحظة")
+
+    def save(self, *args, **kwargs):
+        # ثوابت النظام → "تفعيل شاشة المطبخ": same fix as Order.save()'s own
+        # PREP_DELIVERED short-circuit, one level down — the KDS screen's OWN query is
+        # per-item, not per-order (see restaurant.views.kds_view), so turning the screen
+        # off must stop THIS row from ever landing in "جديد" too, not just the order.
+        # Otherwise every new item still sat there — bounded to "today" so not literally
+        # infinite, but still real, pointless work every single day the screen stays off,
+        # and it reappeared "تم التحضير"-less the moment the screen was switched back on.
+        creating = self._state.adding
+        if creating and self.kitchen_status == self.KITCHEN_NEW and self.product_id:
+            from settings.policies import get_policy
+            if not get_policy('kitchen.enable_kds_screen'):
+                product = self.product
+                category = getattr(product, 'category', None)
+                if category is not None and category.is_menu_category:
+                    self.kitchen_status = self.KITCHEN_SERVED
+        super().save(*args, **kwargs)
 
     @property
     def is_oversold(self):
@@ -993,3 +1035,59 @@ def reserved_quantities(warehouse_id, exclude_reservation_id=None):
         qs = qs.exclude(reservation_id=exclude_reservation_id)
     rows = qs.values('product_id').annotate(q=_Sum('quantity'))
     return {r['product_id']: (r['q'] or Decimal('0.00')) for r in rows}
+
+
+# ── Report helpers: add up many invoices in the database instead of loading each one ──
+# A year of a busy shop is ~100k invoices and ~300k lines; building a Python object for
+# each one made the profit / analytics / dashboard pages take minutes and stall every
+# other screen while they ran. These give the same figures from one query each.
+
+def line_revenue_expr():
+    """quantity × price of an OrderItem (== OrderItem.subtotal), for Sum()."""
+    from django.db.models import F, DecimalField, ExpressionWrapper
+    return ExpressionWrapper(F('quantity') * F('price'),
+                             output_field=DecimalField(max_digits=18, decimal_places=4))
+
+
+def line_cogs_expr(prefix=''):
+    """cost_price × box quantity of an OrderItem (== OrderItem.cogs), for Sum().
+    A 'strip' line with more than one strip per box is divided down, as box_quantity does."""
+    from django.db.models import Case, When, F, Q, DecimalField, ExpressionWrapper
+    dec = DecimalField(max_digits=18, decimal_places=4)
+    qty = Case(
+        When(Q(**{prefix + 'sell_unit': 'strip'}) & Q(**{prefix + 'product__strips_per_box__gt': 1}),
+             then=ExpressionWrapper(F(prefix + 'quantity') * 1.0 / F(prefix + 'product__strips_per_box'),
+                                    output_field=dec)),
+        default=F(prefix + 'quantity'), output_field=dec)
+    return ExpressionWrapper(F(prefix + 'cost_price') * qty, output_field=dec)
+
+
+def orders_vat_total(orders, included_only=False):
+    """Σ vat_breakdown()['tax'] over `orders`, without building an Order object for each.
+    Same rules as Order.vat_breakdown(): the snapshotted rate/mode when present, else the
+    live policy; an 'included' tax is worked out per invoice and rounded per invoice."""
+    from django.db.models import Q
+    from settings.policies import get_policy
+    live_rate = Decimal(str(get_policy('tax.vat_rate') or 0))
+    live_inc = bool(get_policy('tax.vat_included_in_price'))
+    # Only invoices that can carry tax at all (most shops charge none): leave the rest
+    # in the database instead of reading every invoice of the year.
+    snap = Q(vat_rate_snapshot__gt=0) & (Q(vat_included_snapshot=True) if included_only else Q())
+    live_q = Q(vat_rate_snapshot__isnull=True) if (live_rate > 0 and (live_inc or not included_only)) else Q(pk__in=[])
+    orders = orders.filter(snap | live_q)
+    live = (live_rate, live_inc)
+    total_tax = Decimal('0')
+    for total, sc, vat, rate, inc in orders.values_list(
+            'total_amount', 'service_charge', 'vat_amount', 'vat_rate_snapshot', 'vat_included_snapshot'):
+        if rate is None:
+            rate, inc = live
+        else:
+            inc = bool(inc)
+        if rate <= 0 or (included_only and not inc):
+            continue
+        if inc:
+            base = (total or Decimal('0')) - (sc or Decimal('0'))
+            total_tax += (base * rate / (Decimal('100') + rate)).quantize(Decimal('0.01'))
+        else:
+            total_tax += vat or Decimal('0')
+    return total_tax

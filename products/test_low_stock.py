@@ -4,12 +4,19 @@ from decimal import Decimal
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
 
-from products.models import Product, Supplier
+from products.models import Category, Product, Supplier
+
+
+def _stock_category():
+    # A new product falls into the default category, which is a menu (kitchen-routed) one and
+    # is deliberately left out of the reorder report; stock items live in a non-menu category.
+    cat, _ = Category.objects.get_or_create(name='Stock items', defaults={'is_menu_category': False})
+    return cat
 
 
 def _product(sku, stock, threshold, supplier=None, cost='10'):
     return Product.objects.create(
-        name=f'P{sku}', sku=sku, cost_price=Decimal(cost),
+        name=f'P{sku}', sku=sku, cost_price=Decimal(cost), category=_stock_category(),
         price_retail=Decimal('20'), price_semi_wholesale=Decimal('18'),
         price_wholesale=Decimal('15'),
         stock_quantity=Decimal(stock), low_stock_threshold=Decimal(threshold),

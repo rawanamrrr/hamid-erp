@@ -32,6 +32,8 @@ LOCAL_APPS = [
     # modules, so the compiled EXE would ImportError or silently 500 on nearly every
     # restaurant page the moment it's opened.
     'restaurant', 'attendance_devices',
+    # DIVO, the offline help assistant.
+    'assistant',
 ]
 
 hiddenimports = []
