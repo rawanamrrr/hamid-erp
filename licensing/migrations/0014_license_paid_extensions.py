@@ -9,6 +9,24 @@ def existing_installs_already_paid(apps, schema_editor):
     apps.get_model('licensing', 'SystemLicense').objects.update(paid_extensions=1)
 
 
+def add_column_if_missing(apps, schema_editor):
+    """Add paid_extensions unless the table already has it.
+
+    Another DigiFlow-family product (e.g. DigiSpace) can share this database and have added
+    the very same column already; a plain AddField then stops startup with
+    'column "paid_extensions" ... already exists'.
+    """
+    model = apps.get_model('licensing', 'SystemLicense')
+    table = model._meta.db_table
+    with schema_editor.connection.cursor() as cursor:
+        existing = {c.name for c in schema_editor.connection.introspection.get_table_description(cursor, table)}
+    if 'paid_extensions' not in existing:
+        # The model state seen here is the one BEFORE this migration, so the field is built by hand.
+        field = models.PositiveIntegerField(default=0, verbose_name='Paid Periods Applied')
+        field.set_attributes_from_name('paid_extensions')
+        schema_editor.add_field(model, field)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -16,10 +34,17 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='systemlicense',
-            name='paid_extensions',
-            field=models.PositiveIntegerField(default=0, verbose_name='Paid Periods Applied'),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='systemlicense',
+                    name='paid_extensions',
+                    field=models.PositiveIntegerField(default=0, verbose_name='Paid Periods Applied'),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_column_if_missing, migrations.RunPython.noop),
+            ],
         ),
         migrations.RunPython(existing_installs_already_paid, migrations.RunPython.noop),
     ]
