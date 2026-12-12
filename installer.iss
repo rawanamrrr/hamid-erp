@@ -81,6 +81,13 @@ Filename: "{tmp}\postgresql-setup.exe"; \
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe";   Parameters: "/silent /install";   StatusMsg: "جارٍ تثبيت مكوّن Microsoft Edge WebView2... / Installing Microsoft Edge WebView2...";   Check: ShouldInstallWebView2; Flags: waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
+[InstallDelete]
+; Wipe the old program files before copying the new ones. Installing over an older build
+; (or over another DigiFlow-family product in the same folder) otherwise leaves its stale
+; files behind, e.g. an old licensing migration, and Django refuses to start with
+; "Conflicting migrations detected". Customer data lives in data\ and is not touched.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [UninstallDelete]
 ; Remove only the program; the customer's data\ folder is intentionally preserved.
 Type: filesandordirs; Name: "{app}\_internal"
