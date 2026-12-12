@@ -105,10 +105,12 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
         <div class="flex items-center gap-1 shrink-0">
 
             <!-- The help assistant (assistant/): on every screen size, unlike the written guide -->
+            {% if request.user.is_authenticated %}
             <button type="button" class="tnav-link" data-assistant-open title="ديڤو، مساعدك الذكي: اسأله عن أي شيء في النظام">
-                <img src="{% static 'assistant/divo/head.webp' %}" alt="" class="asst-face">
+                <img src="{% static 'assistant/divo/head.webp' %}" alt="" class="asst-face" width="26" height="26">
                 <span class="text-xs">اسأل ديڤو</span>
             </button>
+            {% endif %}
 
             <!-- User Guide -->
             <a href="{% url 'user_guide' %}" class="tnav-link hidden md:flex" title="دليل المستخدم">
