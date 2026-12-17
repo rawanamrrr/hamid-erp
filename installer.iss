@@ -3,7 +3,10 @@
 ; Prerequisite:  build dist\DigiFlow first  (see docs/BUILD_EXE.md)
 
 #define AppName "DigiFlow"
-#define AppVer "1.0.0"
+; The version comes from textile_pos/version.py via scripts/build_release.ps1 (/DAppVer=...).
+#ifndef AppVer
+  #define AppVer "1.0.0"
+#endif
 #define AppPublisher "DigiFlow"
 #define AppExe "DigiFlow.exe"
 
@@ -25,7 +28,7 @@ DisableProgramGroupPage=yes
 UsePreviousAppDir=no
 UsePreviousGroup=no
 OutputDir=installer_output
-OutputBaseFilename=DigiFlow-Setup
+OutputBaseFilename=DigiFlow-Setup-{#AppVer}
 SetupIconFile=app_icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/max
@@ -80,6 +83,8 @@ Filename: "{tmp}\postgresql-setup.exe"; \
 ; present is exactly the broken-looking window this bundle exists to prevent.
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe";   Parameters: "/silent /install";   StatusMsg: "جارٍ تثبيت مكوّن Microsoft Edge WebView2... / Installing Microsoft Edge WebView2...";   Check: ShouldInstallWebView2; Flags: waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; An in-app update (/UPDATE=1, always silent): open the program again when done.
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: IsInAppUpdate
 
 [InstallDelete]
 ; Wipe the old program files before copying the new ones. Installing over an older build
@@ -96,6 +101,12 @@ Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{app}\db_config.json"
 
 [Code]
+{ Started by the program's own updater (licensing/updater.py passes /UPDATE=1). }
+function IsInAppUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
 { ── Optional PostgreSQL setup ──────────────────────────────────────────────────
   The app ships on SQLite, which needs zero setup and is fine for a single-PC shop.
   A branch running several tills/phones against one server is better on PostgreSQL,
@@ -396,6 +407,12 @@ begin
 
   MigrateFromOldFolder();
   PurgeLegacyFolder();
+
+  { An in-app update never touches the database settings: the wizard pages were skipped,
+    so their unticked defaults would otherwise delete db_config.json and move a
+    PostgreSQL shop onto an empty SQLite database. }
+  if IsInAppUpdate() then
+    Exit;
 
   if PgOptPage.Values[0] then
   begin
